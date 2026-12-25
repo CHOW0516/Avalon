@@ -40,6 +40,13 @@ let seatLinkInfo = null; // { playerId, link } while the host is sharing a rejoi
 
 // ---------- Local storage helpers (they can fail in private mode, so always wrapped) ----------
 
+// When Bond2gather shows this game in a frame, it puts the player's name in the
+// link and wants to know the room code and when a game ends.
+const nameFromBond2gather = (new URLSearchParams(window.location.search).get('name') || '').slice(0, 20);
+function tellBond2gather(type, code) {
+  if (window.parent !== window) window.parent.postMessage({ source: 'bond2gather-game', type, code }, '*');
+}
+
 function readStorage(key) {
   try { return JSON.parse(localStorage.getItem(key)); } catch { return null; }
 }
@@ -148,6 +155,7 @@ function connect() {
     if (message.type === 'joined') {
       writeStorage('avalonSession', { code: message.code, playerId: message.playerId, token: message.token });
       history.replaceState(null, '', '/');
+      tellBond2gather('room', message.code);
     } else if (message.type === 'state') {
       receiveState(message.state);
     } else if (message.type === 'seatLink') {
@@ -177,6 +185,7 @@ document.addEventListener('visibilitychange', () => {
 
 function receiveState(state) {
   roomState = state;
+  if (state.phase === 'end') tellBond2gather('finished', state.code);
 
   // Upload the saved photo once if the server does not have one for me yet.
   const me = state.players.find((player) => player.id === state.you);
@@ -249,7 +258,7 @@ function renderSeatLink() {
 // ---------- Home screen ----------
 
 function renderHome() {
-  const savedName = readStorage('avalonName') || '';
+  const savedName = nameFromBond2gather || readStorage('avalonName') || '';
   const savedPhoto = readStorage('avalonPhoto');
   const codeFromLink = (new URLSearchParams(location.search).get('room') || '').toUpperCase();
 
@@ -739,6 +748,13 @@ const linkParams = new URLSearchParams(location.search);
 if (linkParams.get('room') && linkParams.get('seat') && linkParams.get('key')) {
   writeStorage('avalonSession', { code: linkParams.get('room').toUpperCase(), playerId: linkParams.get('seat'), token: linkParams.get('key') });
   history.replaceState(null, '', '/');
+}
+
+// A Bond2gather link always wins over the room saved from last time.
+const savedSession = readStorage('avalonSession');
+const linkedRoom = (linkParams.get('room') || '').toUpperCase();
+if (nameFromBond2gather && savedSession && savedSession.code !== linkedRoom) {
+  writeStorage('avalonSession', null);
 }
 
 renderHome();
